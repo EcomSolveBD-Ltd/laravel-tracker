@@ -8,6 +8,7 @@ use EcomSolveBD\LaravelTracker\Feed\EloquentProductFeedProvider;
 use EcomSolveBD\LaravelTracker\Http\AttributionConfigProxyController;
 use EcomSolveBD\LaravelTracker\Http\CollectProxyController;
 use EcomSolveBD\LaravelTracker\Http\OrderCreateInboundController;
+use EcomSolveBD\LaravelTracker\Http\OrderRenumberInboundController;
 use EcomSolveBD\LaravelTracker\Http\OrderStatusInboundController;
 use EcomSolveBD\LaravelTracker\Http\ProductFeedController;
 use Illuminate\Database\Eloquent\Model;
@@ -84,6 +85,13 @@ final class EcomSolveBdServiceProvider extends ServiceProvider
             ->name('ecomsolvebd.order-create');
         if (method_exists($orderCreate, 'withoutMiddleware')) {
             $orderCreate->withoutMiddleware([VerifyCsrfToken::class]);
+        }
+
+        // EcomSolveBD Order details → Edit order ID → this store's order number (HMAC).
+        $orderRenumber = Route::post('/ecomsolvebd/order-renumber', OrderRenumberInboundController::class)
+            ->name('ecomsolvebd.order-renumber');
+        if (method_exists($orderRenumber, 'withoutMiddleware')) {
+            $orderRenumber->withoutMiddleware([VerifyCsrfToken::class]);
         }
 
         // First-party store proxy (Woo REST ingest parity) — browser → Laravel → SaaS.

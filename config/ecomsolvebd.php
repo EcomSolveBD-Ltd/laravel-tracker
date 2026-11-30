@@ -71,6 +71,13 @@ return [
          | Non-numeric numbering (e.g. "ORD-…") keeps the ESB-L key. Set false to always keep it.
          */
         'sequential_number' => filter_var(env('ECOMSOLVEBD_ORDER_CREATE_SEQUENTIAL', true), FILTER_VALIDATE_BOOLEAN),
+        /*
+         | v1.0.18+: the next number follows your latest one's pattern (SR02 → SR03, INV-0099 → INV-0100).
+         | Prefix set → only PREFIX+digits numbers count; the first is number_start (default PREFIX01).
+         | Your own checkout can share the sequence: EcomSolveBD\LaravelTracker\OrderNumberSequence::next().
+         */
+        'number_prefix' => (string) env('ECOMSOLVEBD_ORDER_NUMBER_PREFIX', ''),
+        'number_start' => (string) env('ECOMSOLVEBD_ORDER_NUMBER_START', ''),
         'columns' => [
             'customer_name' => (string) env('ECOMSOLVEBD_ORDER_COL_NAME', 'customer_name'),
             'customer_phone' => (string) env('ECOMSOLVEBD_ORDER_COL_PHONE', 'customer_phone'),

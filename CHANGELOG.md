@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.18
+
+- **Order numbers follow your own pattern.** Dashboard / Inbox **Create Order** now gives the next number in the pattern of your latest one — `1132` → `1133`, `SR02` → `SR03`, `INV-0099` → `INV-0100` (before, only plain numbers). Random numbers (e.g. `ORD-9GSKVPPS`) keep the old behaviour.
+- Fixed prefix: `ECOMSOLVEBD_ORDER_NUMBER_PREFIX=SR` (only `SR…` numbers count; the first is `ECOMSOLVEBD_ORDER_NUMBER_START`, default `SR01`). Your own checkout can share the same sequence: `EcomSolveBD\LaravelTracker\OrderNumberSequence::next()`.
+- **Edit order ID** from EcomSolveBD Order details: new signed route `POST /ecomsolvebd/order-renumber` changes the order's number in your store too. A number another order already has answers `409` and nothing changes. No code change needed — `composer update ecomsolvebd/laravel-tracker`.
+- Inbox orders (AI / team) for a chat linked to your Laravel store also arrive through `/ecomsolvebd/order-create`.
+
 ## v1.0.17
 
 - **Checkout Drop — full checkout form.** `@ecomsolvebdTracker` now also keeps what the shopper typed on your checkout (full delivery address, district, thana / area, postcode, order note and your own extra fields), not only name and phone. "Place order" on Checkout Drop in the EcomSolveBD dashboard opens the order form already filled in. Works with any checkout markup (one "full address" box or separate district / thana fields, `<form>` or not). Passwords, card numbers, security / OTP codes, coupons and hidden inputs are never read; nothing is sent until a phone number or email is typed. No code change needed — `composer update ecomsolvebd/laravel-tracker`.
