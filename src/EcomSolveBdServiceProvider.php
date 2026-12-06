@@ -115,15 +115,34 @@ final class EcomSolveBdServiceProvider extends ServiceProvider
                     continue;
                 }
                 Event::listen($eventClass, function (object $event) {
-                    /** @var OrderWebhookPoster $poster */
-                    $poster = app(OrderWebhookPoster::class);
                     $payload = OrderPayloadFactory::fromEvent($event);
-                    if ($payload !== null) {
-                        $poster->postOrder($payload);
+                    if ($payload === null) {
+                        return;
+                    }
+                    $key = (string) ($payload['idempotencyKey'] ?? md5((string) json_encode($payload)));
+                    try {
+                        /** @var OrderWebhookPoster $poster */
+                        $poster = app(OrderWebhookPoster::class);
+                        $status = (int) $poster->postOrder($payload)['status'];
+                    } catch (\Throwable) {
+                        $status = 0; // never break the shop's own checkout
+                    }
+                    if (OrderOutbox::shouldRetry($status)) {
+                        // EcomSolveBD not reached → kept and sent again later (same order is applied once).
+                        OrderOutbox::put('order', $key, $payload);
+                    } elseif ($status >= 200 && $status < 300) {
+                        OrderOutbox::flush(5);
                     }
                 });
             }
         }
+
+        // Retry pushes that could not reach EcomSolveBD (needs the usual `schedule:run` cron).
+        $this->callAfterResolving(\Illuminate\Console\Scheduling\Schedule::class, function ($schedule) {
+            $schedule->call(static function () {
+                OrderOutbox::flush(50);
+            })->everyMinute()->name('ecomsolvebd-outbox')->withoutOverlapping();
+        });
 
         // Admin → SaaS status (optional; loop-safe when status_changed_by=EcomSolveBD).
         if (filter_var(config('ecomsolvebd.status_outbound.enabled', true), FILTER_VALIDATE_BOOLEAN)) {

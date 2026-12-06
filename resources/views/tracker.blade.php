@@ -260,6 +260,60 @@
     return out;
   }
 
+  // Failed hits wait in localStorage and go out again (next successful hit, online, page load).
+  // Each hit keeps one client_event_id + its original timestamp → stored once however often sent.
+  var OUTBOX_KEY = 'esb_outbox_v1';
+  function readOutbox() {
+    try {
+      var list = JSON.parse(localStorage.getItem(OUTBOX_KEY) || '[]');
+      return Array.isArray(list) ? list.filter(function (i) { return i && i.b && Date.now() - i.at < 259200000; }) : [];
+    } catch (e) { return []; }
+  }
+  function writeOutbox(list) {
+    try {
+      if (list.length) localStorage.setItem(OUTBOX_KEY, JSON.stringify(list.slice(-100)));
+      else localStorage.removeItem(OUTBOX_KEY);
+    } catch (e) {}
+  }
+  function retryable(status) { return status === 0 || status === 408 || status === 429 || status >= 500; }
+  function postHit(item) {
+    try {
+      return fetch(ENDPOINT, {
+        method: 'POST',
+        headers: item.h,
+        body: JSON.stringify(item.b),
+        keepalive: true,
+        credentials: CREDENTIALS || 'omit',
+        mode: 'cors',
+      }).then(function (r) { return r.status; }, function () { return 0; });
+    } catch (e) { return Promise.resolve(0); }
+  }
+  var flushing = false;
+  function flushOutbox() {
+    if (flushing) return;
+    var pending = readOutbox();
+    if (!pending.length) return;
+    flushing = true;
+    writeOutbox([]);
+    var keep = [];
+    var i = 0;
+    (function next() {
+      if (i >= pending.length) {
+        if (keep.length) writeOutbox(keep.concat(readOutbox()));
+        flushing = false;
+        return;
+      }
+      var item = pending[i++];
+      postHit(item).then(function (st) { if (retryable(st)) keep.push(item); next(); });
+    })();
+  }
+  function newEventId() {
+    try { if (window.crypto && crypto.randomUUID) return crypto.randomUUID(); } catch (e) {}
+    return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+  }
+  window.addEventListener('online', flushOutbox);
+  setTimeout(flushOutbox, 5000);
+
   function send(eventName, extra) {
     var now = captureFromHref(location.href);
     var first = ensureFirstTouch({
@@ -292,22 +346,17 @@
       ga,
       extra || {},
     );
-    var json = JSON.stringify(body);
+    if (typeof body.client_event_id !== 'string') body.client_event_id = newEventId();
     var headers = {
       'Content-Type': 'application/json',
       'x-merchant-key': KEY,
     };
     if (DEPLOY) headers['x-fc-deploy-env'] = DEPLOY;
-    try {
-      fetch(ENDPOINT, {
-        method: 'POST',
-        headers: headers,
-        body: json,
-        keepalive: true,
-        credentials: CREDENTIALS || 'omit',
-        mode: 'cors',
-      }).catch(function () {});
-    } catch (e) {}
+    var item = { h: headers, b: body, at: Date.now() };
+    postHit(item).then(function (st) {
+      if (retryable(st)) writeOutbox(readOutbox().concat([item]));
+      else if (st >= 200 && st < 300) flushOutbox();
+    });
     return true;
   }
   window.esbTrack = send;

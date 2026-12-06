@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.0.19
+
+- **Browser tracker keeps failed hits.** A page view / add to cart / checkout hit that cannot reach EcomSolveBD waits in the browser and is sent again (next hit, back online, next page load; up to 3 days). Each hit has its own `client_event_id`, so it is stored once however many times it is sent.
+
+- **No lost orders or statuses while EcomSolveBD is unreachable** (restart, server move, network). A new order or an admin status change that cannot be delivered is kept in `storage/app/ecomsolvebd-outbox` and sent again — every minute by the scheduler (the usual `* * * * * php artisan schedule:run` cron) and after the next successful send. Retries go 30s → 1h, for up to 3 days.
+- Never sent twice: an order is applied once (same order number), and for one order only the newest status is kept, so an older status can never arrive after a newer one. EcomSolveBD also ignores a late status older than a change made in its own dashboard.
+- A failed send no longer throws inside your order-created event, so your own checkout is never interrupted.
+- No code change needed — `composer update ecomsolvebd/laravel-tracker`.
+
 ## v1.0.18
 
 - **Order numbers follow your own pattern.** Dashboard / Inbox **Create Order** now gives the next number in the pattern of your latest one — `1132` → `1133`, `SR02` → `SR03`, `INV-0099` → `INV-0100` (before, only plain numbers). Random numbers (e.g. `ORD-9GSKVPPS`) keep the old behaviour.

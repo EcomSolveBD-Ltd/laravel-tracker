@@ -44,6 +44,36 @@ final class OrderStatusOutbound
             return ['ok' => false, 'status' => 0, 'body' => null, 'skipped' => 'missing_status'];
         }
 
+        if ((string) config('ecomsolvebd.merchant_key', '') === '' || (string) config('ecomsolvebd.webhook_secret', '') === '') {
+            return ['ok' => false, 'status' => 0, 'body' => null, 'skipped' => 'missing_config'];
+        }
+
+        $payload = [
+            'orderNumber' => $orderNumber,
+            'status' => $status,
+            'source' => 'laravel_admin',
+            // When it changed here — EcomSolveBD ignores a late retry older than its own last change.
+            'updatedAt' => date('c'),
+        ];
+        $res = self::sendPayload($payload);
+        if (! $res['ok'] && ! isset($res['skipped']) && OrderOutbox::shouldRetry((int) $res['status'])) {
+            // Not reached → keep for retry (a newer status for this order replaces it).
+            OrderOutbox::put('status', $orderNumber, $payload);
+        } elseif ($res['ok']) {
+            OrderOutbox::flush(5);
+        }
+
+        return $res;
+    }
+
+    /**
+     * Signed POST of a ready status payload (also used by OrderOutbox for retries).
+     *
+     * @param array<string,mixed> $payload
+     * @return array{ok:bool,status:int,body:mixed,skipped?:string}
+     */
+    public static function sendPayload(array $payload): array
+    {
         $apiBase = rtrim((string) config('ecomsolvebd.api_base', 'https://api.ecomsolvebd.com'), '/');
         $merchantKey = (string) config('ecomsolvebd.merchant_key', '');
         $secret = (string) config('ecomsolvebd.webhook_secret', '');
@@ -52,12 +82,6 @@ final class OrderStatusOutbound
             return ['ok' => false, 'status' => 0, 'body' => null, 'skipped' => 'missing_config'];
         }
 
-        $payload = [
-            'orderNumber' => $orderNumber,
-            'status' => $status,
-            'source' => 'laravel_admin',
-            'updatedAt' => date('c'),
-        ];
         $body = json_encode($payload, JSON_UNESCAPED_SLASHES);
         if (! is_string($body)) {
             return ['ok' => false, 'status' => 0, 'body' => null, 'skipped' => 'json_encode'];
@@ -78,17 +102,18 @@ final class OrderStatusOutbound
 
         $ch = curl_init($url);
         if ($ch === false) {
-            return ['ok' => false, 'status' => 0, 'body' => null, 'skipped' => 'curl_init'];
+            return ['ok' => false, 'status' => 0, 'body' => null];
         }
         curl_setopt_array($ch, [
             CURLOPT_POST => true,
             CURLOPT_POSTFIELDS => $body,
             CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_CONNECTTIMEOUT => 5,
             CURLOPT_TIMEOUT => 15,
             CURLOPT_HTTPHEADER => $headers,
         ]);
         $resp = curl_exec($ch);
-        $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $code = $resp === false ? 0 : (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         curl_close($ch);
         $decoded = is_string($resp) ? json_decode($resp, true) : null;
 
